@@ -1,0 +1,12 @@
+The quick brown fox jumps over the lazy dog. This is a sample text file for testing the human typing simulator.
+
+
+Typing simulation involves many complex factors. The algorithm must account for inter-keystroke intervals, error rates, and correction behaviors. These sophisticated patterns create an authentic typing experience.
+
+Here are some challenging words to test: pharmaceutical, simultaneously, unprecedented, infrastructure, extraordinary, technological, responsibility, and encyclopedia.
+
+Short words flow quickly. But complexity slows us down significantly.
+
+This paragraph tests punctuation delays: commas, semicolons; periods. Question marks? And exclamation points! All should have natural pauses.
+
+Final paragraph to demonstrate paragraph breaks and natural flow. The simulation should feel human, not robotic. Every keystroke should have realistic variation in timing and occasional mistakes.
