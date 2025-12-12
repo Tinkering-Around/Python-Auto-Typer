@@ -1,8 +1,3 @@
-"""
-Human Typing Simulator
-Simulates authentic human typing behavior with realistic timing, errors, and corrections.
-"""
-
 import random
 import time
 import string
@@ -98,6 +93,8 @@ class HumanTypingSimulator:
     """Simulates realistic human typing behavior"""
     
     def __init__(self, profile: TypingProfile = TypingProfile.AVERAGE, distracted: bool = False):
+        if profile not in TYPIST_PROFILES:
+            raise ValueError(f"Invalid profile: {profile}")
         self.config = TYPIST_PROFILES[profile]
         self.profile = profile
         self.distracted = distracted
@@ -113,6 +110,9 @@ class HumanTypingSimulator:
         self.right_hand_keys = set('yuiophjklnm67890')
         self.right_hand_speedup = 0.95  # 5% faster
         
+        # Micro-break interval (set once, not randomized each check)
+        self.micro_break_interval = random.randint(50, 100)
+        
     def _get_base_delay(self) -> float:
         """Get base inter-keystroke interval with normal distribution"""
         delay = random.gauss(self.config.base_iki_mean, self.config.base_iki_std)
@@ -121,7 +121,8 @@ class HumanTypingSimulator:
         
         # Apply distraction multiplier if needed
         if self.distracted:
-            delay *= random.uniform(1.5, 2.0)
+            delay *= random.uniform(self.config.distraction_multiplier * 0.9,
+                                   self.config.distraction_multiplier * 1.1)
             
         return delay / 1000.0  # Convert to seconds
     
@@ -206,22 +207,41 @@ class HumanTypingSimulator:
         if not self.pending_errors:
             return
         
-        # Check if error should be detected (after 1-3 additional keystrokes)
+        # Only correct errors that are recent (within last 4 keystrokes)
+        # This is more realistic - humans typically catch errors quickly
         errors_to_correct = []
         for error_info in self.pending_errors[:]:
             keystrokes_since = self.keystroke_count - error_info['keystroke']
-            if keystrokes_since >= random.randint(1, 3):
+            
+            # Only consider errors within the last 4 keystrokes
+            if keystrokes_since > 4:
+                # Too old, assume it went unnoticed
+                self.pending_errors.remove(error_info)
+                continue
+            
+            # Check if error should be detected
+            if keystrokes_since >= error_info['detection_threshold']:
                 if random.random() < self.config.error_detection_rate:
                     errors_to_correct.append(error_info)
                 else:
                     # Error not detected, remove from pending
                     self.pending_errors.remove(error_info)
         
-        # Correct detected errors
-        for error_info in errors_to_correct:
-            # Backspace to remove wrong characters
-            backspace_count = error_info['chars_to_delete']
-            for _ in range(backspace_count):
+        # Only correct the most recent error to keep it simple and realistic
+        if errors_to_correct:
+            # Sort by keystroke position (most recent first)
+            errors_to_correct.sort(key=lambda e: e['keystroke'], reverse=True)
+            error_info = errors_to_correct[0]  # Only fix the most recent one
+            
+            # Calculate how many backspaces needed to reach the error
+            chars_since_error = self.keystroke_count - error_info['keystroke']
+            
+            # Backspace to the error position
+            for _ in range(chars_since_error):
+                self._backspace()
+            
+            # Delete the error character(s) if needed
+            for _ in range(error_info['chars_to_delete']):
                 self._backspace()
                 self.correction_count += 1
             
@@ -229,9 +249,13 @@ class HumanTypingSimulator:
             correct_chars = error_info['correct_chars']
             for c in correct_chars:
                 self._type_char(c)
-                time.sleep(self._get_base_delay())
+                time.sleep(self._get_base_delay() * 0.7)  # Slightly faster when correcting
             
             self.pending_errors.remove(error_info)
+            
+            # Note: Characters typed after the error are now lost
+            # This is realistic - when you backspace to fix an error,
+            # you have to retype what came after
     
     def _get_punctuation_pause(self, char: str) -> float:
         """Get pause duration for punctuation"""
@@ -252,7 +276,7 @@ class HumanTypingSimulator:
     
     def _should_take_micro_break(self) -> bool:
         """Determine if micro-break should occur"""
-        if self.word_count > 0 and self.word_count % random.randint(50, 100) == 0:
+        if self.word_count > 0 and self.word_count % self.micro_break_interval == 0:
             return True
         return False
     
@@ -289,32 +313,38 @@ class HumanTypingSimulator:
                         self.pending_errors.append({
                             'keystroke': self.keystroke_count,
                             'chars_to_delete': 1,
-                            'correct_chars': char
+                            'correct_chars': char,
+                            'detection_threshold': random.randint(1, 3)
                         })
                     
                     elif error_type == ErrorType.OMISSION:
                         # Skip this character (omission)
                         self.error_count += 1
+                        # Increment keystroke count even though no char typed
+                        self.keystroke_count += 1
                         # Add to pending errors
                         self.pending_errors.append({
                             'keystroke': self.keystroke_count,
                             'chars_to_delete': 0,
-                            'correct_chars': char
+                            'correct_chars': char,
+                            'detection_threshold': random.randint(1, 3)
                         })
                         continue
                     
                     elif error_type == ErrorType.INSERTION:
                         # Type an extra random character
                         extra_char = random.choice(string.ascii_lowercase)
+                        error_keystroke = self.keystroke_count  # Store BEFORE typing
                         self._type_char(extra_char)
                         self.error_count += 1
                         # Then type the correct character
                         self._type_char(char)
-                        # Add to pending errors
+                        # Add to pending errors - delete the extra char
                         self.pending_errors.append({
-                            'keystroke': self.keystroke_count - 1,
+                            'keystroke': error_keystroke,
                             'chars_to_delete': 1,
-                            'correct_chars': ''
+                            'correct_chars': '',
+                            'detection_threshold': random.randint(1, 3)
                         })
                 else:
                     # Type character normally
@@ -363,6 +393,7 @@ class HumanTypingSimulator:
             # Add newline if not the last line
             if line_idx < len(lines) - 1:
                 pyautogui.press('enter')
+                self.keystroke_count += 1  # Count the newline
                 time.sleep(random.uniform(0.3, 0.6))  # Pause after newline
     
     def estimate_typing_duration(self, text: str) -> dict:
